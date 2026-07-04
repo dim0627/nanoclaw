@@ -26,6 +26,7 @@ import {
   getMessagingGroupAgents,
   getMessagingGroupWithAgentCount,
 } from './db/messaging-groups.js';
+import { getRecentAccumulatedMessages } from './db/session-db.js';
 import { findSessionForAgent } from './db/sessions.js';
 import { startTypingRefresh, stopTypingRefresh } from './modules/typing/index.js';
 import { log } from './log.js';
@@ -422,6 +423,45 @@ function evaluateEngage(
   }
 }
 
+/** How many recent accumulated rows a newborn thread session inherits. */
+const SEED_CONTEXT_LIMIT = 20;
+
+/**
+ * Copy the channel-root session's recent accumulated context (trigger=0,
+ * pending) into a freshly created thread session, oldest-first, so the agent
+ * sees the channel conversation that led up to the mention. Rows keep
+ * trigger=0 — they are context, not wake sources. Best-effort: a failure
+ * here must not block routing the trigger message itself.
+ */
+function seedAccumulatedContext(agentGroupId: string, mg: MessagingGroup, targetSessionId: string): void {
+  try {
+    const root = findSessionForAgent(agentGroupId, mg.id, mg.platform_id);
+    if (!root) return;
+    const rootDb = openInboundDb(agentGroupId, root.id);
+    const rows = getRecentAccumulatedMessages(rootDb, SEED_CONTEXT_LIMIT);
+    for (const row of rows) {
+      writeSessionMessage(agentGroupId, targetSessionId, {
+        id: row.id,
+        kind: row.kind,
+        timestamp: row.timestamp,
+        platformId: row.platform_id,
+        channelType: row.channel_type,
+        threadId: row.thread_id,
+        content: row.content,
+        trigger: 0,
+      });
+    }
+    if (rows.length > 0) {
+      log.info('Seeded accumulated context into new thread session', {
+        targetSessionId,
+        count: rows.length,
+      });
+    }
+  } catch (err) {
+    log.warn('Failed to seed accumulated context', { targetSessionId, err });
+  }
+}
+
 /**
  * True when the session's inbound DB contains at least one triggered
  * (engaged) message. Sessions created purely by 'accumulate' hold only
@@ -455,6 +495,22 @@ async function deliverToAgent(
   }
 
   const { session, created } = resolveSession(agent.agent_group_id, mg.id, event.threadId, effectiveSessionMode);
+
+  // Threaded adapters give every engaged channel-level message its own fresh
+  // thread session, while 'accumulate' stores channel chatter in the
+  // channel-root session — without seeding, that context would never be seen
+  // by any session that actually wakes. Copy the root session's recent
+  // accumulated rows into the newborn thread session before the trigger row.
+  if (
+    created &&
+    wake &&
+    agent.ignored_message_policy === 'accumulate' &&
+    mg.is_group !== 0 &&
+    event.threadId &&
+    event.threadId !== mg.platform_id
+  ) {
+    seedAccumulatedContext(agent.agent_group_id, mg, session.id);
+  }
 
   // The inbound row's (channel_type, platform_id, thread_id) is the address
   // the agent's reply will be delivered to. Normally it mirrors the source

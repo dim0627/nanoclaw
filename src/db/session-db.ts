@@ -146,6 +146,42 @@ export function countDueMessages(db: Database.Database): number {
   ).count;
 }
 
+/**
+ * The most recent accumulated context rows (trigger=0, still pending),
+ * oldest-first so they replay in conversation order. Used to seed a fresh
+ * per-thread session with the channel-root session's silent context.
+ */
+export function getRecentAccumulatedMessages(
+  db: Database.Database,
+  limit: number,
+): Array<{
+  id: string;
+  kind: string;
+  timestamp: string;
+  platform_id: string | null;
+  channel_type: string | null;
+  thread_id: string | null;
+  content: string;
+}> {
+  return db
+    .prepare(
+      `SELECT id, kind, timestamp, platform_id, channel_type, thread_id, content FROM (
+         SELECT * FROM messages_in
+         WHERE trigger = 0 AND status = 'pending'
+         ORDER BY seq DESC LIMIT ?
+       ) ORDER BY seq ASC`,
+    )
+    .all(limit) as Array<{
+    id: string;
+    kind: string;
+    timestamp: string;
+    platform_id: string | null;
+    channel_type: string | null;
+    thread_id: string | null;
+    content: string;
+  }>;
+}
+
 export function markMessageFailed(db: Database.Database, messageId: string): void {
   db.prepare("UPDATE messages_in SET status = 'failed' WHERE id = ?").run(messageId);
 }
