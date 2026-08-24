@@ -65,10 +65,14 @@ export function portableDependencyCommand(root: string, bunOnHost: boolean, requ
   return `${prefix}${manager} ${request.action} ${request.packages.join(' ')}`;
 }
 
+/** Package installs and git output exceed execSync's 1 MB default. */
+const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
+
 function git(root: string, args: string[]): string {
   return execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
+    maxBuffer: MAX_OUTPUT_BYTES,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 }
@@ -190,6 +194,7 @@ export async function refreshInstalledSkills(
           return execSync(command, {
             cwd: root,
             encoding: 'utf8',
+            maxBuffer: MAX_OUTPUT_BYTES,
             stdio: ['ignore', 'pipe', 'pipe'],
           });
         },

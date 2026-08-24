@@ -10,11 +10,19 @@ export interface CommandRunner {
   tryRun(command: string, args: string[], cwd?: string): { ok: boolean; stdout: string };
 }
 
+/**
+ * The update runs whole builds and test suites through this runner, and their
+ * combined output blows past execFileSync's 1 MB default (ENOBUFS aborts the
+ * transaction mid-validation). Buffer generously instead.
+ */
+const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
+
 export function createCommandRunner(): CommandRunner {
   const run = (command: string, args: string[], cwd?: string): string =>
     execFileSync(command, args, {
       cwd,
       encoding: 'utf8',
+      maxBuffer: MAX_OUTPUT_BYTES,
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
   return {
