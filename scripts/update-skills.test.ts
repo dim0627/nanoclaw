@@ -44,24 +44,11 @@ describe('installed skill detection', () => {
     write(root, 'src/channels/index.ts', "import './cli.js';\nimport './slack.js';\n");
     write(root, 'src/providers/index.ts', "import './opencode.js';\n");
     write(root, 'container/agent-runner/src/providers/index.ts', "import './claude.js';\nimport './opencode.js';\n");
-    write(root, '.claude/skills/add-slack/SKILL.md', '# add-slack\n');
-    write(root, '.claude/skills/add-opencode/SKILL.md', '# add-opencode\n');
 
     expect(detectInstalledSkills(root)).toEqual([
       { name: 'opencode', skillName: 'add-opencode', kind: 'provider' },
       { name: 'slack', skillName: 'add-slack', kind: 'channel' },
     ]);
-  });
-
-  it('ignores extra self-registering modules a skill appends to the barrel', () => {
-    // /add-slack appends both slack.js and slack-a2a-guard.js; only the
-    // former names a skill, so the guard must not be looked up as
-    // add-slack-a2a-guard (which does not exist and failed the refresh).
-    const root = temp('nanoclaw-skills-detect-extra-');
-    write(root, 'src/channels/index.ts', "import './cli.js';\nimport './slack.js';\nimport './slack-a2a-guard.js';\n");
-    write(root, '.claude/skills/add-slack/SKILL.md', '# add-slack\n');
-
-    expect(detectInstalledSkills(root)).toEqual([{ name: 'slack', skillName: 'add-slack', kind: 'channel' }]);
   });
 });
 

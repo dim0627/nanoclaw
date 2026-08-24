@@ -94,19 +94,9 @@ function readImports(file: string): string[] {
   return names;
 }
 
-/**
- * A barrel import is an installed skill only when an `add-<name>` skill owns
- * it. Skills may append several self-registering modules to one barrel —
- * `/add-slack` adds both `slack.js` and `slack-a2a-guard.js` — and those
- * extra modules have no skill of their own to refresh.
- */
-function hasSkill(root: string, name: string): boolean {
-  return fs.existsSync(path.join(root, '.claude/skills', `add-${name}`, 'SKILL.md'));
-}
-
 export function detectInstalledSkills(root: string): InstalledSkill[] {
   const channels = readImports(path.join(root, 'src/channels/index.ts'))
-    .filter((name) => name !== 'cli' && hasSkill(root, name))
+    .filter((name) => name !== 'cli')
     .map((name) => ({ name, skillName: `add-${name}`, kind: 'channel' as const }));
   const providers = new Set([
     ...readImports(path.join(root, 'src/providers/index.ts')),
@@ -116,14 +106,11 @@ export function detectInstalledSkills(root: string): InstalledSkill[] {
 
   return [
     ...channels,
-    ...[...providers]
-      .filter((name) => hasSkill(root, name))
-      .sort()
-      .map((name) => ({
-        name,
-        skillName: `add-${name}`,
-        kind: 'provider' as const,
-      })),
+    ...[...providers].sort().map((name) => ({
+      name,
+      skillName: `add-${name}`,
+      kind: 'provider' as const,
+    })),
   ].sort((a, b) => a.skillName.localeCompare(b.skillName));
 }
 
