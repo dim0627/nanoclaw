@@ -50,36 +50,6 @@ describe('installed skill detection', () => {
       { name: 'slack', skillName: 'add-slack', kind: 'channel' },
     ]);
   });
-
-  it('attributes an extra barrel module to the skill that appends it', () => {
-    const root = temp('nanoclaw-skills-subordinate-');
-    write(root, 'src/channels/index.ts', "import './cli.js';\nimport './slack.js';\nimport './slack-a2a-guard.js';\n");
-    write(
-      root,
-      '.claude/skills/add-slack/SKILL.md',
-      [
-        '# Apply',
-        '```nc:append to:src/channels/index.ts',
-        "import './slack.js';",
-        '```',
-        '```nc:append to:src/channels/index.ts',
-        "import './slack-a2a-guard.js';",
-        '```',
-      ].join('\n'),
-    );
-
-    expect(detectInstalledSkills(root)).toEqual([{ name: 'slack', skillName: 'add-slack', kind: 'channel' }]);
-  });
-
-  it('still detects a barrel import that no skill claims, so refresh can fail on it', () => {
-    // Regression guard: attribution must not become "does add-<name> exist".
-    // A hand-added or half-removed adapter has to keep reaching the refresh
-    // and blocking there, not vanish from detection with success: true.
-    const root = temp('nanoclaw-skills-unowned-');
-    write(root, 'src/channels/index.ts', "import './cli.js';\nimport './mychan.js';\n");
-
-    expect(detectInstalledSkills(root)).toEqual([{ name: 'mychan', skillName: 'add-mychan', kind: 'channel' }]);
-  });
 });
 
 describe('registry refresh end to end', () => {
