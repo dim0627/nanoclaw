@@ -94,15 +94,79 @@ function readImports(file: string): string[] {
   return names;
 }
 
+const CHANNEL_BARREL = 'src/channels/index.ts';
+const PROVIDER_BARRELS = ['src/providers/index.ts', 'container/agent-runner/src/providers/index.ts'];
+const BARRELS = [CHANNEL_BARREL, ...PROVIDER_BARRELS];
+
+/**
+ * For each barrel, which skills declare each module via `nc:append`.
+ *
+ * A skill may append more than its own module — `/add-slack` appends both
+ * `slack.js` and `slack-a2a-guard.js` — so the barrel alone cannot say which
+ * imports name a skill.
+ */
+function barrelClaims(root: string): Map<string, Map<string, Set<string>>> {
+  const claims = new Map<string, Map<string, Set<string>>>();
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(path.join(root, '.claude/skills'));
+  } catch {
+    return claims;
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith('add-')) continue;
+    let directives;
+    try {
+      directives = parseDirectives(fs.readFileSync(path.join(root, '.claude/skills', entry, 'SKILL.md'), 'utf8'));
+    } catch {
+      continue; // unreadable or unparsable — claims nothing
+    }
+    const owner = entry.slice('add-'.length);
+    for (const directive of directives) {
+      const barrel = directive.attrs.to;
+      if (directive.kind !== 'append' || typeof barrel !== 'string' || !BARRELS.includes(barrel)) continue;
+      for (const line of directive.body) {
+        const match = /^\s*import\s+['"]\.\/([a-z0-9-]+)\.js['"];?\s*$/.exec(line);
+        if (!match) continue;
+        const perBarrel = claims.get(barrel) ?? new Map<string, Set<string>>();
+        claims.set(barrel, perBarrel);
+        const owners = perBarrel.get(match[1]) ?? new Set<string>();
+        owners.add(owner);
+        perBarrel.set(match[1], owners);
+      }
+    }
+  }
+  return claims;
+}
+
+/**
+ * True for a barrel import that some skill adds *alongside* its own module,
+ * and that names no skill itself — `slack-a2a-guard`, claimed only by
+ * `add-slack`.
+ *
+ * A module claimed by the skill of the same name stays detected even when
+ * other skills append it too, and an import that no skill claims at all stays
+ * detected as well: it has to reach refreshInstalledSkills and block there as
+ * a missing skill, which is the signal an install with a hand-added or
+ * half-removed adapter depends on.
+ */
+function isSubordinate(claims: Map<string, Map<string, Set<string>>>, barrels: string[], name: string): boolean {
+  const owners = new Set<string>();
+  for (const barrel of barrels) for (const owner of claims.get(barrel)?.get(name) ?? []) owners.add(owner);
+  return owners.size > 0 && !owners.has(name);
+}
+
 export function detectInstalledSkills(root: string): InstalledSkill[] {
-  const channels = readImports(path.join(root, 'src/channels/index.ts'))
-    .filter((name) => name !== 'cli')
+  const claims = barrelClaims(root);
+  const channels = readImports(path.join(root, CHANNEL_BARREL))
+    .filter((name) => name !== 'cli' && !isSubordinate(claims, [CHANNEL_BARREL], name))
     .map((name) => ({ name, skillName: `add-${name}`, kind: 'channel' as const }));
   const providers = new Set([
     ...readImports(path.join(root, 'src/providers/index.ts')),
     ...readImports(path.join(root, 'container/agent-runner/src/providers/index.ts')),
   ]);
   providers.delete('claude');
+  for (const name of providers) if (isSubordinate(claims, PROVIDER_BARRELS, name)) providers.delete(name);
 
   return [
     ...channels,
