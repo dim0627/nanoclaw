@@ -94,15 +94,60 @@ function readImports(file: string): string[] {
   return names;
 }
 
+const BARRELS = ['src/channels/index.ts', 'src/providers/index.ts', 'container/agent-runner/src/providers/index.ts'];
+
+/**
+ * Barrel imports that some skill appends *in addition to* its own module.
+ * `/add-slack` appends both `slack.js` and `slack-a2a-guard.js`; only the
+ * first names a skill, so the second must not be looked up as
+ * `add-slack-a2a-guard`.
+ *
+ * Attribution is by ownership, not by "does add-<name> exist" — a barrel
+ * import that no skill claims still has to reach refreshInstalledSkills and
+ * fail there as a missing skill, which is the blocking signal an install with
+ * a hand-added or half-removed adapter depends on.
+ */
+function subordinateModules(root: string): Set<string> {
+  const subordinate = new Set<string>();
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(path.join(root, '.claude/skills'));
+  } catch {
+    return subordinate;
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith('add-')) continue;
+    const doc = path.join(root, '.claude/skills', entry, 'SKILL.md');
+    let directives;
+    try {
+      directives = parseDirectives(fs.readFileSync(doc, 'utf8'));
+    } catch {
+      continue; // unreadable or unparsable — claims nothing
+    }
+    const owner = entry.slice('add-'.length);
+    for (const directive of directives) {
+      if (directive.kind !== 'append') continue;
+      if (typeof directive.attrs.to !== 'string' || !BARRELS.includes(directive.attrs.to)) continue;
+      for (const line of directive.body) {
+        const match = /^\s*import\s+['"]\.\/([a-z0-9-]+)\.js['"];?\s*$/.exec(line);
+        if (match && match[1] !== owner) subordinate.add(match[1]);
+      }
+    }
+  }
+  return subordinate;
+}
+
 export function detectInstalledSkills(root: string): InstalledSkill[] {
+  const subordinate = subordinateModules(root);
   const channels = readImports(path.join(root, 'src/channels/index.ts'))
-    .filter((name) => name !== 'cli')
+    .filter((name) => name !== 'cli' && !subordinate.has(name))
     .map((name) => ({ name, skillName: `add-${name}`, kind: 'channel' as const }));
   const providers = new Set([
     ...readImports(path.join(root, 'src/providers/index.ts')),
     ...readImports(path.join(root, 'container/agent-runner/src/providers/index.ts')),
   ]);
   providers.delete('claude');
+  for (const name of subordinate) providers.delete(name);
 
   return [
     ...channels,
