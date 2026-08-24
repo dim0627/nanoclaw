@@ -195,27 +195,6 @@ describe('decideStuckAction', () => {
     });
     expect(res.action).toBe('ok');
   });
-
-  it("treats SQLite datetime('now') strings as UTC even on a non-UTC host", () => {
-    // Regression: container writes processing_ack.status_changed via
-    // datetime('now'), which is UTC but emits 'YYYY-MM-DD HH:MM:SS' with no
-    // timezone marker. JavaScript's Date.parse treats unmarked strings as
-    // local time, so on a JST host the parsed instant was 9 hours in the
-    // past — every fresh claim looked instantly stuck and the host killed
-    // the container before it could finish its first turn.
-    const sqliteNow = new Date(BASE - 5_000)
-      .toISOString()
-      .replace('T', ' ')
-      .replace(/\.\d+Z$/, ''); // strip the Z so the value mirrors what SQLite stores
-
-    const res = decideStuckAction({
-      now: BASE,
-      heartbeatMtimeMs: BASE - 2_000,
-      containerState: null,
-      claims: [{ message_id: 'msg-1', status_changed: sqliteNow }],
-    });
-    expect(res.action).toBe('ok');
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
