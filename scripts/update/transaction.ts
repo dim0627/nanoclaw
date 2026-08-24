@@ -128,15 +128,11 @@ function saveState(state: UpdateState): void {
 }
 
 export function loadState(projectRoot: string, id: string): UpdateState {
-  // prepareUpdate() records realpath'd paths, so resolve symlinks here too or
-  // every path comparison below fails for a checkout reached through one —
-  // a macOS /var/folders temp dir, or an install under a symlinked parent.
-  const resolvedProjectRoot = fs.realpathSync(projectRoot);
-  const expectedTransactionRoot = path.join(defaultTransactionsRoot(resolvedProjectRoot), id);
+  const expectedTransactionRoot = path.join(defaultTransactionsRoot(path.resolve(projectRoot)), id);
   const target = statePath(expectedTransactionRoot);
   const state = JSON.parse(fs.readFileSync(target, 'utf8')) as UpdateState;
   if (state.schema !== 'nanoclaw-update/v1') throw new Error(`Unsupported update state in ${target}`);
-  if (!hasSafeStatePaths(state, resolvedProjectRoot, expectedTransactionRoot, id)) {
+  if (!hasSafeStatePaths(state, projectRoot, expectedTransactionRoot, id)) {
     throw new Error('Update state contains mismatched or unsafe paths');
   }
   return state;
