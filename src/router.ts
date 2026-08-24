@@ -538,8 +538,10 @@ async function evaluateEngage(
  */
 async function sessionHasEngagedMessage(agentGroupId: string, sessionId: string): Promise<boolean> {
   try {
-    const engaged = await withExistingMailboxSession(agentGroupId, sessionId, (mailbox) =>
-      mailbox.getConversationRoot() !== undefined,
+    const engaged = await withExistingMailboxSession(
+      agentGroupId,
+      sessionId,
+      (mailbox) => mailbox.getConversationRoot() !== undefined,
     );
     return engaged === true; // undefined — mailbox not provisioned, never engaged
   } catch (err) {
@@ -575,7 +577,6 @@ async function deliverToAgent(
     effectiveThreadId,
     effectiveSessionMode,
   );
-
 
   // The inbound row's (channel_type, platform_id, thread_id) is the address
   // the agent's reply will be delivered to. Normally it mirrors the source
