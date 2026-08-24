@@ -9,3 +9,4 @@
 import './cli.js';
 import './slack.js';
 import './discord.js';
+import './slack-a2a-guard.js';
