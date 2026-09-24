@@ -119,26 +119,25 @@ async function main(): Promise<void> {
 }
 
 /**
- * True when this module was started as the process entrypoint.
- *
- * `import.meta.url` is realpath-resolved by the loader, so the argv path has
- * to be resolved the same way: the documented flow runs this controller from
- * `$(mktemp -d)`, which on macOS is under `/var/folders` — a symlink to
- * `/private/var/folders`. Comparing unresolved paths there never matches, and
- * the documented invocation exits 0 having done nothing at all.
+ * Realpath BOTH sides of the main-module check: `import.meta.url` is already
+ * realpathed by the loader, but a symlink-spelled argv (macOS `mktemp -d`
+ * lives under the /var → /private/var symlink) is not — the guard was false
+ * and the controller exited 0 having done NOTHING, which reads as success to
+ * whatever invoked it. Fixed here, not only in the recipe, so it rides the
+ * self-update seam to every existing install.
  */
-function startedAsEntrypoint(argvPath: string | undefined): boolean {
-  if (!argvPath) return false;
-  const resolved = path.resolve(argvPath);
-  let real = resolved;
+function isMainModule(): boolean {
+  const argv = process.argv[1];
+  if (!argv) return false;
   try {
-    real = fs.realpathSync(resolved);
+    return import.meta.url === pathToFileURL(fs.realpathSync(path.resolve(argv))).href;
   } catch {
-    // Not on disk under that name — fall back to the unresolved comparison.
+    // realpath can only fail if the argv path is gone; fall back to the
+    // plain comparison rather than silently deciding "not main" on error.
+    return import.meta.url === pathToFileURL(path.resolve(argv)).href;
   }
-  return import.meta.url === pathToFileURL(real).href || import.meta.url === pathToFileURL(resolved).href;
 }
 
-if (startedAsEntrypoint(process.argv[1])) {
+if (isMainModule()) {
   void main();
 }
